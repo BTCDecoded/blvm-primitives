@@ -393,6 +393,15 @@ pub const OP_CHECKSIGADD: u8 = 0xba;
 /// OP_CHECKSIGFROMSTACK (BIP348) - Verifies a BIP340 Schnorr signature against an arbitrary message
 pub const OP_CHECKSIGFROMSTACK: u8 = 0xcc;
 
+/// OP_CHECKSHRINCS (Hashcover / bip-checkshrincs) - Tapscript SHRINCS signature verification (replaces OP_SUCCESS210)
+pub const OP_CHECKSHRINCS: u8 = 0xd2;
+
+/// OP_CHECKSHRINCSVERIFY (Hashcover / bip-checkshrincs) - Tapscript SHRINCS signature verify (replaces OP_SUCCESS211)
+pub const OP_CHECKSHRINCSVERIFY: u8 = 0xd3;
+
+/// OP_CHECKSHRINCSADD (Hashcover / bip-checkshrincs) - Tapscript SHRINCS signature aggregation (replaces OP_SUCCESS212)
+pub const OP_CHECKSHRINCSADD: u8 = 0xd4;
+
 // ============================================================================
 // HELPER CONSTANTS
 // ============================================================================

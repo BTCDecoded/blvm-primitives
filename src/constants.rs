@@ -52,6 +52,22 @@ pub const MAX_SCRIPT_OPS: usize = 201;
 /// Maximum script element size (BIP141: witness elements can be up to 520 bytes)
 pub const MAX_SCRIPT_ELEMENT_SIZE: usize = 520;
 
+/// Maximum script element and push size in tapscripts containing `OP_CHECKSHRINCS*`
+/// (Hashcover / bip-checkshrincs).
+pub const MAX_SHRINCS_SCRIPT_ELEMENT_SIZE: usize = 6000;
+
+/// Size of a bare SHRINCS public key in tapscript (`pk_seed || sl_root || sf_root`, 48 bytes).
+pub const SHRINCS_PUBKEY_SIZE: usize = 48;
+
+/// First-byte indicator marking a stateless SHRINCS signature (5,777 bytes).
+pub const SHRINCS_STATELESS_INDICATOR: u8 = 255;
+
+/// BIP342 validation weight charged for a stateful SHRINCS signature check (48-byte key).
+pub const VALIDATION_WEIGHT_SHRINCS_STATEFUL: i64 = 75;
+
+/// BIP342 validation weight charged for a stateless SHRINCS signature check (48-byte key).
+pub const VALIDATION_WEIGHT_SHRINCS_STATELESS: i64 = 750;
+
 /// Halving interval: 210,000 blocks
 pub const HALVING_INTERVAL: u64 = 210_000;
 
@@ -151,6 +167,18 @@ pub const TAPROOT_SCRIPT_LENGTH: usize = 34;
 ///
 /// Taproot witness program (P2TR) is 32 bytes
 pub const TAPROOT_PROGRAM_LENGTH: usize = 32;
+
+/// P2MR script length (BIP360): `OP_2 PUSH_32 <32-byte-merkle-root>` = 34 bytes
+pub const P2MR_SCRIPT_LENGTH: usize = 34;
+
+/// P2MR witness program length (BIP360): 32-byte Merkle root
+pub const P2MR_PROGRAM_LENGTH: usize = 32;
+
+/// P2MR control block minimum size (BIP360): 1-byte leaf version/parity byte (no internal key)
+pub const P2MR_CONTROL_BASE_SIZE: usize = 1;
+
+/// P2MR control block maximum size (BIP360): `1 + 32 * 128 = 4097` bytes
+pub const P2MR_CONTROL_MAX_SIZE: usize = P2MR_CONTROL_BASE_SIZE + 32 * 128;
 
 /// SegWit witness program lengths (BIP141)
 ///
@@ -346,6 +374,15 @@ pub const BIP54_ACTIVATION_TESTNET: u64 = u64::MAX;
 /// Set to u64::MAX so regtest matches mainnet/testnet (BIP54 off by default).
 /// To test BIP54 on regtest, use a lower activation (e.g. 0) via config or override.
 pub const BIP54_ACTIVATION_REGTEST: u64 = u64::MAX;
+
+/// Hashcover (BIP360 P2MR + bip-checkshrincs) - Mainnet default activation height (disabled).
+pub const HASHCOVER_ACTIVATION_MAINNET: u64 = u64::MAX;
+
+/// Hashcover (BIP360 P2MR + bip-checkshrincs) - Testnet default activation height (disabled).
+pub const HASHCOVER_ACTIVATION_TESTNET: u64 = u64::MAX;
+
+/// Hashcover (BIP360 P2MR + bip-checkshrincs) - Regtest default activation height (disabled).
+pub const HASHCOVER_ACTIVATION_REGTEST: u64 = u64::MAX;
 
 // ============================================================================
 // GENESIS BLOCK CONSTANTS
