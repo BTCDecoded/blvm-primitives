@@ -381,8 +381,9 @@ pub const HASHCOVER_ACTIVATION_MAINNET: u64 = u64::MAX;
 /// Hashcover (BIP360 P2MR + bip-checkshrincs) - Testnet default activation height (disabled).
 pub const HASHCOVER_ACTIVATION_TESTNET: u64 = u64::MAX;
 
-/// Hashcover (BIP360 P2MR + bip-checkshrincs) - Regtest default activation height (disabled).
-pub const HASHCOVER_ACTIVATION_REGTEST: u64 = u64::MAX;
+/// Hashcover (BIP360 P2MR + bip-checkshrincs) - Regtest default activation height.
+/// Matches the `bitcoin-hashcover/bitcoin` reference implementation (active from height 1).
+pub const HASHCOVER_ACTIVATION_REGTEST: u64 = 1;
 
 // ============================================================================
 // GENESIS BLOCK CONSTANTS
@@ -503,5 +504,19 @@ mod max_tx_per_block_tests {
             "bound {} too low for known mainnet blocks",
             MAX_TRANSACTIONS_PER_BLOCK
         );
+    }
+}
+
+#[cfg(test)]
+mod hashcover_activation_tests {
+    use super::{
+        HASHCOVER_ACTIVATION_MAINNET, HASHCOVER_ACTIVATION_REGTEST, HASHCOVER_ACTIVATION_TESTNET,
+    };
+
+    #[test]
+    fn hashcover_defaults_enable_regtest_at_height_one_only() {
+        assert_eq!(HASHCOVER_ACTIVATION_REGTEST, 1);
+        assert_eq!(HASHCOVER_ACTIVATION_MAINNET, u64::MAX);
+        assert_eq!(HASHCOVER_ACTIVATION_TESTNET, u64::MAX);
     }
 }
