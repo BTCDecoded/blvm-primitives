@@ -9,6 +9,7 @@ pub mod config;
 pub mod constants;
 pub mod crypto;
 pub mod error;
+pub mod flat_block;
 pub mod ibd_tuning;
 pub mod opcodes;
 pub mod orange_paper_helpers;
@@ -21,6 +22,10 @@ pub use config::*;
 pub use constants::*;
 pub use crypto::*;
 pub use error::*;
+pub use flat_block::{
+    ByteSpan, FlatBlock, FlatInputMeta, FlatInputRef, FlatOutputMeta, FlatOutputRef, FlatTxMeta,
+    FlatTxRef,
+};
 pub use opcodes::*;
 pub use serialization::*;
 pub use spec_types::{SpecHashMap, SpecVec};
