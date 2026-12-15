@@ -45,7 +45,7 @@ impl std::fmt::Display for TransactionParseError {
 impl std::error::Error for TransactionParseError {}
 
 #[inline]
-fn checked_slice_end(offset: usize, len: u64) -> Result<usize> {
+pub(crate) fn checked_slice_end(offset: usize, len: u64) -> Result<usize> {
     let len = usize::try_from(len).map_err(|_| {
         ConsensusError::Serialization(Cow::Owned(
             TransactionParseError::InvalidScriptLength.to_string(),
@@ -68,7 +68,7 @@ fn checked_slice_end(offset: usize, len: u64) -> Result<usize> {
 ///
 /// **Do not** detect segwit by peeking `0x00 0x01` before decoding that first varint: the compact
 /// encoding of the input count is not always a single `0x00` byte, so peeking mis-aligns the stream.
-fn read_tx_input_count_after_version(
+pub(crate) fn read_tx_input_count_after_version(
     data: &[u8],
     mut offset: usize,
 ) -> Result<(bool, u64, usize, bool)> {
