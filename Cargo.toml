@@ -25,6 +25,9 @@ ripemd = "=0.1.3"
 [features]
 default = []
 production = ["smallvec", "rustc-hash"]
+# Track per-allocation global atomic counters (`SBS_SHARED_LIVE`, `SBS_SHARED_TOTAL`).
+# Disabled in release/production builds to avoid cross-core cache-line bouncing on hot paths.
+alloc-counters = []
 
 # sha2: asm on non-Windows only (asm doesn't support Windows)
 [target.'cfg(not(target_os = "windows"))'.dependencies]

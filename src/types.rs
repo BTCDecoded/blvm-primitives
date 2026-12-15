@@ -64,19 +64,17 @@ pub type ByteString = Vec<u8>;
 pub type Witness = Vec<ByteString>;
 
 /// Maximum script_pubkey stored inline (no `Arc` heap allocation). On-disk format is unaffected
-/// (custom Serde serializes only the live bytes). 25 bytes covers P2PKH (25 bytes exactly),
-/// P2SH (23), and P2WPKH (22) — ~97% of all UTXOs on mainnet at heights ≤ 600k.
-/// P2WSH (34) and P2TR (34) fall through to the `Arc<[u8]>` path transparently; they are
-/// negligible pre-SegWit and still a small minority post-SegWit at these heights.
-/// Saves ~40 bytes per UTXO vs the old 64-byte cap (~2.2 GB at 55M entries).
-/// Reducing below 25 would push P2PKH to Arc, adding back ~1.6 GB for 70% of UTXOs.
-const SHARED_BYTE_INLINE_CAP: usize = 25;
+/// (custom Serde serializes only the live bytes). 35 bytes covers P2WPKH (22), P2SH (23),
+/// P2PKH (25), P2WSH (34), P2TR (34), and compressed P2PK (35) — avoiding heap `Arc<[u8]>`
+/// churn on post-Taproot blocks (where 34-byte P2TR scripts dominate) at +8 bytes per
+/// `SharedByteString` (32 -> 40 bytes; `UTXO` becomes 64 bytes = one cache line).
+const SHARED_BYTE_INLINE_CAP: usize = 35;
 
-/// Live count of SharedByteString instances using heap Arc<[u8]> (script > 25 bytes).
-/// Each live Shared variant holds one Arc heap allocation of (16 + script_len) bytes.
-/// If this grows unboundedly it means Arc<[u8]> script refs are being retained somewhere.
+/// Live count of SharedByteString instances using heap Arc<[u8]> (script > 35 bytes).
+/// Only updated when the `alloc-counters` feature is enabled (off in release builds).
 pub static SBS_SHARED_LIVE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 /// Total Shared variants ever created (never decremented).
+/// Only updated when the `alloc-counters` feature is enabled (off in release builds).
 pub static SBS_SHARED_TOTAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 enum SharedRepr {
@@ -134,18 +132,21 @@ impl SharedByteString {
                 data,
             })
         } else {
-            SBS_SHARED_LIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            SBS_SHARED_TOTAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            #[cfg(feature = "alloc-counters")]
+            {
+                SBS_SHARED_LIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                SBS_SHARED_TOTAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             Self(SharedRepr::Shared(std::sync::Arc::from(v)))
         }
     }
 }
 
-// Manual Clone (not `#[derive]`): SharedRepr::Shared must bump SBS_SHARED_LIVE on clone.
-// Arc<[u8]> refcount increments but no new heap allocation. SBS_SHARED_TOTAL counts
-// distinct heap allocations (from_bytes only). SBS_SHARED_LIVE counts live Shared
-// *instances* across clones.
+// Manual Clone (not `#[derive]`): when `alloc-counters` is enabled, SharedRepr::Shared
+// bumps SBS_SHARED_LIVE on clone. Arc<[u8]> refcount increments with no new heap alloc;
+// SBS_SHARED_TOTAL counts distinct heap allocations (from_bytes only).
 impl Clone for SharedRepr {
+    #[inline]
     fn clone(&self) -> Self {
         match self {
             SharedRepr::Inline { len, data } => SharedRepr::Inline {
@@ -153,6 +154,7 @@ impl Clone for SharedRepr {
                 data: *data,
             },
             SharedRepr::Shared(a) => {
+                #[cfg(feature = "alloc-counters")]
                 SBS_SHARED_LIVE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 SharedRepr::Shared(std::sync::Arc::clone(a))
             }
@@ -160,6 +162,7 @@ impl Clone for SharedRepr {
     }
 }
 
+#[cfg(feature = "alloc-counters")]
 impl Drop for SharedRepr {
     fn drop(&mut self) {
         if matches!(self, SharedRepr::Shared(_)) {
@@ -772,5 +775,147 @@ mod m1_block_live_tests {
             };
         }
         assert_eq!(BLOCK_LIVE.load(Ordering::Relaxed), before);
+    }
+}
+
+#[cfg(test)]
+mod shared_byte_string_tests {
+    use super::*;
+
+    #[test]
+    fn layout_and_inline_cap_cover_p2wsh_p2tr_and_compressed_p2pk() {
+        assert_eq!(SHARED_BYTE_INLINE_CAP, 35);
+        assert_eq!(std::mem::size_of::<SharedByteString>(), 40);
+        assert_eq!(std::mem::size_of::<UTXO>(), 64);
+
+        // Standard Bitcoin scriptPubKey sizes <= 35 bytes must stay inline (zero heap Arc).
+        for len in [0usize, 22, 23, 25, 34, 35] {
+            let bytes: Vec<u8> = (0..len).map(|i| (i as u8).wrapping_mul(7)).collect();
+            let s = SharedByteString::from(bytes.as_slice());
+            assert!(
+                matches!(s.0, SharedRepr::Inline { .. }),
+                "len {len} must stay inline"
+            );
+            assert_eq!(s.as_ref(), bytes.as_slice());
+        }
+
+        // Scripts > 35 bytes fall through to Shared(Arc<[u8]>).
+        for len in [36usize, 65, 200] {
+            let bytes: Vec<u8> = (0..len).map(|i| (i as u8).wrapping_mul(13)).collect();
+            let s = SharedByteString::from(bytes.as_slice());
+            assert!(
+                matches!(s.0, SharedRepr::Shared(_)),
+                "len {len} must use Shared"
+            );
+            assert_eq!(s.as_ref(), bytes.as_slice());
+        }
+    }
+
+    #[test]
+    fn serde_roundtrip_matches_vec_u8_across_inline_and_shared() {
+        for len in [0usize, 22, 25, 34, 35, 36, 65] {
+            let raw: Vec<u8> = (0..len).map(|i| (i as u8) ^ 0x5a).collect();
+            let sbs = SharedByteString::from(raw.as_slice());
+            let json_sbs = serde_json::to_string(&sbs).expect("ser sbs");
+            let json_vec = serde_json::to_string(&raw).expect("ser vec");
+            assert_eq!(
+                json_sbs, json_vec,
+                "wire JSON must match Vec<u8> for len {len}"
+            );
+            let decoded: SharedByteString = serde_json::from_str(&json_vec).expect("de sbs");
+            assert_eq!(decoded, sbs);
+            assert_eq!(decoded.as_ref(), raw.as_slice());
+        }
+    }
+
+    #[test]
+    fn alloc_counters_feature_gate() {
+        let live_before = SBS_SHARED_LIVE.load(Ordering::Relaxed);
+        let total_before = SBS_SHARED_TOTAL.load(Ordering::Relaxed);
+
+        // 34-byte P2TR and 35-byte compressed P2PK stay inline even with alloc-counters enabled.
+        let p2tr = SharedByteString::from([0x51u8; 34].as_slice());
+        let p2pk_comp = SharedByteString::from([0x21u8; 35].as_slice());
+        assert_eq!(SBS_SHARED_LIVE.load(Ordering::Relaxed), live_before);
+        assert_eq!(SBS_SHARED_TOTAL.load(Ordering::Relaxed), total_before);
+        drop((p2tr, p2pk_comp));
+
+        // 36-byte script uses Shared: updates counters ONLY under `alloc-counters`.
+        let s1 = SharedByteString::from([0xaau8; 36].as_slice());
+        let s2 = s1.clone();
+        #[cfg(feature = "alloc-counters")]
+        {
+            assert_eq!(SBS_SHARED_LIVE.load(Ordering::Relaxed), live_before + 2);
+            assert_eq!(SBS_SHARED_TOTAL.load(Ordering::Relaxed), total_before + 1);
+        }
+        #[cfg(not(feature = "alloc-counters"))]
+        {
+            assert_eq!(SBS_SHARED_LIVE.load(Ordering::Relaxed), live_before);
+            assert_eq!(SBS_SHARED_TOTAL.load(Ordering::Relaxed), total_before);
+        }
+        drop(s1);
+        drop(s2);
+        assert_eq!(SBS_SHARED_LIVE.load(Ordering::Relaxed), live_before);
+    }
+
+    /// P4 release microbenchmark: 16 worker threads building and dropping `SharedByteString`
+    /// batches (5,500 scripts/block × 500 blocks/thread) across P2TR (34B), 36B shared, and
+    /// >800k mainnet script-length mix.
+    ///
+    /// Run with:
+    /// `cargo test --release --lib p4_bench_sbs_p2tr_and_counters -- --ignored --nocapture`
+    #[ignore]
+    #[test]
+    fn p4_bench_sbs_p2tr_and_counters() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        const THREADS: usize = 16;
+        const PER_BLOCK: usize = 5_500;
+        const BLOCKS_PER_THREAD: usize = 500;
+
+        let run_case = |label: &str, lens: &[usize]| {
+            let templates: Vec<Vec<u8>> = lens
+                .iter()
+                .enumerate()
+                .map(|(i, &l)| vec![(i as u8).wrapping_mul(17).wrapping_add(1); l])
+                .collect();
+            let t0 = Instant::now();
+            std::thread::scope(|s| {
+                for tid in 0..THREADS {
+                    let templates = &templates;
+                    s.spawn(move || {
+                        let mut acc: usize = 0;
+                        let mut buf: Vec<SharedByteString> = Vec::with_capacity(PER_BLOCK);
+                        for b in 0..BLOCKS_PER_THREAD {
+                            buf.clear();
+                            for i in 0..PER_BLOCK {
+                                let tpl = &templates[(tid + b + i) % templates.len()];
+                                buf.push(SharedByteString::from(tpl.as_slice()));
+                            }
+                            acc = acc.wrapping_add(buf[b % PER_BLOCK].len());
+                        }
+                        black_box(acc);
+                    });
+                }
+            });
+            let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            let total_blocks = (THREADS * BLOCKS_PER_THREAD) as f64;
+            eprintln!(
+                "[P4_SBS_BENCH] {:<28} {:>6.3} ms/blk_wall  (total {:>7.1} ms over {} blks, sbs_total={})",
+                label,
+                elapsed_ms / total_blocks,
+                elapsed_ms,
+                THREADS * BLOCKS_PER_THREAD,
+                SBS_SHARED_TOTAL.load(Ordering::Relaxed)
+            );
+        };
+
+        run_case("p2tr_34b_16t", &[34]);
+        run_case(
+            "mainnet_800k_mix_16t",
+            &[34, 34, 34, 34, 34, 22, 22, 22, 25, 23, 34, 65],
+        );
+        run_case("shared_36b_16t", &[36]);
     }
 }
