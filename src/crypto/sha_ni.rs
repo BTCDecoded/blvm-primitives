@@ -82,28 +82,19 @@ unsafe fn sha256_ni_impl(data: &[u8]) -> [u8; 32] {
             0xc67178f2,
         ];
 
-        // Process input data with padding.
-        // For data.len() <= 55, padded size = 64; else heap-allocate.
+        // Process all full 64-byte blocks directly from `data` with zero heap allocation,
+        // then pad only the trailing < 64 bytes into a stack-allocated 128-byte tail buffer.
         let bit_len = (data.len() as u64) * 8;
-        let padded: Vec<u8> = if data.len() <= 55 {
-            let mut buf = [0u8; 64];
-            buf[..data.len()].copy_from_slice(data);
-            buf[data.len()] = 0x80;
-            buf[56..64].copy_from_slice(&bit_len.to_be_bytes());
-            buf.to_vec()
-        } else {
-            let mut v = Vec::with_capacity((data.len() + 9).div_ceil(64) * 64);
-            v.extend_from_slice(data);
-            v.push(0x80);
-            while v.len() % 64 != 56 {
-                v.push(0);
-            }
-            v.extend_from_slice(&bit_len.to_be_bytes());
-            v
-        };
+        let full_chunks = data.chunks_exact(64);
+        let rem = full_chunks.remainder();
+        let mut tail = [0u8; 128];
+        tail[..rem.len()].copy_from_slice(rem);
+        tail[rem.len()] = 0x80;
+        let tail_len = if rem.len() <= 55 { 64 } else { 128 };
+        tail[tail_len - 8..tail_len].copy_from_slice(&bit_len.to_be_bytes());
 
         // Process each 64-byte (512-bit) block
-        for chunk in padded.chunks_exact(64) {
+        for chunk in full_chunks.chain(tail[..tail_len].chunks_exact(64)) {
             let mut msg0 = _mm_loadu_si128(chunk.as_ptr() as *const __m128i);
             let mut msg1 = _mm_loadu_si128(chunk.as_ptr().add(16) as *const __m128i);
             let mut msg2 = _mm_loadu_si128(chunk.as_ptr().add(32) as *const __m128i);
@@ -533,5 +524,26 @@ mod tests {
         let expected = Sha256::digest(first);
 
         assert_eq!(&result[..], &expected[..]);
+    }
+
+    #[test]
+    fn test_sha256_and_hash256_all_lengths_0_to_512_match_sha2() {
+        use sha2::{Digest, Sha256};
+
+        let mut buf = vec![0u8; 512];
+        for (i, b) in buf.iter_mut().enumerate() {
+            *b = ((i * 131 + 17) & 0xff) as u8;
+        }
+        // Exhaustively covers block-padding boundaries (55, 56, 63, 64, 65, 119, 120, 127, 128, 129, ...).
+        for len in 0..=buf.len() {
+            let slice = &buf[..len];
+            let got = sha256(slice);
+            let want = Sha256::digest(slice);
+            assert_eq!(&got[..], &want[..], "sha256 mismatch at len={len}");
+
+            let got2 = hash256(slice);
+            let want2 = Sha256::digest(want);
+            assert_eq!(&got2[..], &want2[..], "hash256 mismatch at len={len}");
+        }
     }
 }
