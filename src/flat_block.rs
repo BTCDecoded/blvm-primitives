@@ -381,7 +381,7 @@ impl FlatBlock {
             ]);
             offset += 4;
 
-            let non_wit_body = if is_segwit && input_count > 0 {
+            let non_wit_body = if is_segwit && (input_count > 0 || output_count == 0) {
                 ByteSpan::new(
                     to_u32_offset(mid_start)?,
                     to_u32_offset(mid_end - mid_start)?,
@@ -623,7 +623,7 @@ impl<'a> FlatTxRef<'a> {
     #[inline]
     pub fn tx_id(&self) -> Hash {
         let raw = self.block.raw.as_ref();
-        if self.is_segwit() && self.meta.input_len > 0 {
+        if self.is_segwit() && (self.meta.input_len > 0 || self.meta.output_len == 0) {
             let v_start = self.meta.tx_start as usize;
             let lt_start = self.meta.locktime_off as usize;
             let mut hasher = Sha256::new();
@@ -774,5 +774,27 @@ mod tests {
         assert_eq!(std::mem::size_of::<FlatInputMeta>(), 24);
         assert_eq!(std::mem::size_of::<FlatOutputMeta>(), 16);
         assert_eq!(std::mem::size_of::<FlatTxMeta>(), 44);
+    }
+
+    #[test]
+    fn zero_input_zero_output_extended_segwit_txid_matches_canonical_serialization() {
+        use crate::serialization::transaction::serialize_transaction;
+
+        // 80-byte zero header + 1 tx in extended SegWit framing with 0 inputs and 0 outputs:
+        // version=1, marker=0x00, flag=0x01, vin_count=0x00, vout_count=0x00, lock_time=0x02000000.
+        let mut wire = vec![0u8; 80];
+        wire.push(1); // tx_count = 1
+        wire.extend_from_slice(&1u32.to_le_bytes());
+        wire.extend_from_slice(&[0x00, 0x01, 0x00, 0x00]);
+        wire.extend_from_slice(&2u32.to_le_bytes());
+
+        let flat = FlatBlock::parse(Arc::from(wire.as_slice())).expect("parse flat block");
+        let (owned_block, _) = flat.to_owned_block_and_witnesses();
+        let canonical = serialize_transaction(&owned_block.transactions[0]);
+        assert_eq!(
+            flat.compute_tx_ids()[0],
+            hash256(&canonical),
+            "FlatBlock::compute_tx_ids must match canonical non-witness serialization for 0-in 0-out extended SegWit tx"
+        );
     }
 }
