@@ -137,6 +137,19 @@ pub struct FlatBlock {
 }
 
 #[inline]
+pub(crate) const fn compact_size_len(n: u64) -> u64 {
+    if n < 0xfd {
+        1
+    } else if n <= 0xffff {
+        3
+    } else if n <= 0xffff_ffff {
+        5
+    } else {
+        9
+    }
+}
+
+#[inline]
 fn to_u32_offset(off: usize) -> Result<u32> {
     u32::try_from(off).map_err(|_| {
         ConsensusError::Serialization(Cow::Borrowed("wire block exceeds 4 GiB u32 offset range"))
@@ -475,6 +488,33 @@ impl FlatBlock {
             + std::mem::size_of_val(self.witness_items.as_ref())
     }
 
+    /// Exact BIP141 block weight (`4 * (80 + compact_size_len(tx_count)) + sum(tx.weight())`)
+    /// computed directly from wire offsets without re-serialization.
+    #[inline]
+    pub fn block_weight(&self) -> Result<u64> {
+        let overflow = || ConsensusError::BlockValidation(Cow::Borrowed("block weight overflow"));
+        let prefix = 80u64
+            .checked_add(compact_size_len(self.txs.len() as u64))
+            .ok_or_else(overflow)?;
+        let mut total = prefix.checked_mul(4).ok_or_else(overflow)?;
+        for tx in self.txs() {
+            total = total.checked_add(tx.weight()).ok_or_else(overflow)?;
+        }
+        Ok(total)
+    }
+
+    /// Compute BIP141 witness transaction IDs (`wtxid`) for every transaction in the block.
+    ///
+    /// Note: per BIP141, callers building the witness merkle root replace index 0 (coinbase)
+    /// with `[0u8; 32]`.
+    pub fn compute_wtx_ids(&self) -> Vec<Hash> {
+        let mut out = Vec::with_capacity(self.txs.len());
+        for tx in self.txs() {
+            out.push(tx.wtx_id());
+        }
+        out
+    }
+
     #[inline]
     pub fn tx(&self, index: usize) -> Option<FlatTxRef<'_>> {
         let meta = self.txs.get(index)?;
@@ -555,6 +595,89 @@ impl<'a> FlatTxRef<'a> {
     #[inline]
     pub fn is_segwit(&self) -> bool {
         (self.meta.flags & FLAG_SEGWIT) != 0
+    }
+
+    /// True if any input in this transaction has a non-empty witness stack.
+    #[inline]
+    pub fn has_non_empty_witness(&self) -> bool {
+        if !self.is_segwit() {
+            return false;
+        }
+        let start = self.meta.input_start as usize;
+        let end = start + self.meta.input_len as usize;
+        self.block.inputs[start..end]
+            .iter()
+            .any(|inp| inp.wit_item_len > 0)
+    }
+
+    /// Raw wire byte slice for this transaction (`[tx_start .. locktime_off + 4]`).
+    #[inline]
+    pub fn raw_tx_bytes(&self) -> &'a [u8] {
+        let start = self.meta.tx_start as usize;
+        let end = self.meta.locktime_off as usize + 4;
+        &self.block.raw[start..end]
+    }
+
+    /// Non-witness serialized byte spans `(version_4b, body_vin_vout, locktime_4b)` for
+    /// zero-copy txid hashing and size accounting.
+    #[inline]
+    pub fn non_witness_parts(&self) -> (&'a [u8], &'a [u8], &'a [u8]) {
+        let raw = self.block.raw.as_ref();
+        let v_start = self.meta.tx_start as usize;
+        let lt_start = self.meta.locktime_off as usize;
+        if self.is_segwit() && (self.meta.input_len > 0 || self.meta.output_len == 0) {
+            (
+                &raw[v_start..v_start + 4],
+                self.meta.non_wit_body.as_slice(raw),
+                &raw[lt_start..lt_start + 4],
+            )
+        } else {
+            (
+                &raw[v_start..v_start + 4],
+                &raw[v_start + 4..lt_start],
+                &raw[lt_start..lt_start + 4],
+            )
+        }
+    }
+
+    /// Canonical stripped (non-witness) serialized transaction size in bytes.
+    #[inline]
+    pub fn stripped_size(&self) -> usize {
+        if self.is_segwit() && (self.meta.input_len > 0 || self.meta.output_len == 0) {
+            8 + self.meta.non_wit_body.len as usize
+        } else {
+            self.meta.non_wit_body.len as usize
+        }
+    }
+
+    /// Canonical BIP141 total serialized size (includes witness framing iff any input has
+    /// a non-empty witness stack, matching `transaction_weight_from_stacks`).
+    #[inline]
+    pub fn total_size(&self) -> usize {
+        if self.has_non_empty_witness() {
+            (self.meta.locktime_off as usize + 4) - self.meta.tx_start as usize
+        } else {
+            self.stripped_size()
+        }
+    }
+
+    /// BIP141 transaction weight (`3 * stripped_size + total_size`).
+    #[inline]
+    pub fn weight(&self) -> u64 {
+        (self.stripped_size() as u64)
+            .saturating_mul(3)
+            .saturating_add(self.total_size() as u64)
+    }
+
+    /// Compute the BIP141 witness transaction ID (`wtxid`) directly from wire bytes.
+    /// Equals [`Self::tx_id`] when the transaction has no non-empty witness stacks.
+    #[inline]
+    pub fn wtx_id(&self) -> Hash {
+        if self.has_non_empty_witness() {
+            hash256(self.raw_tx_bytes())
+        } else {
+            self.tx_id()
+        }
     }
 
     #[inline]
