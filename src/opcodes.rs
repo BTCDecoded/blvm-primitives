@@ -402,6 +402,9 @@ pub const OP_CHECKSHRINCSVERIFY: u8 = 0xd3;
 /// OP_CHECKSHRINCSADD (Hashcover / bip-checkshrincs) - Tapscript SHRINCS signature aggregation (replaces OP_SUCCESS212)
 pub const OP_CHECKSHRINCSADD: u8 = 0xd4;
 
+/// OP_SUCCESS213. Remains an `OP_SUCCESSx` after Hashcover defines `0xd2`–`0xd4`.
+pub const OP_SUCCESS213: u8 = 0xd5;
+
 // ============================================================================
 // HELPER CONSTANTS
 // ============================================================================
@@ -433,6 +436,9 @@ pub const OP_DISABLED_NUMERIC_RANGE_END: u8 = OP_RSHIFT;
 // PUSH DATA HELPER CONSTANTS
 // ============================================================================
 
+/// Largest direct-push opcode. Bytes `0x01..=0x4b` push that many following bytes.
+pub const OP_PUSHDATA_DIRECT_MAX: u8 = 0x4b;
+
 /// Push 1 byte (direct push; opcodes 0x01-0x4b are push N bytes)
 pub const PUSH_1_BYTE: u8 = 0x01;
 
@@ -450,6 +456,16 @@ pub const PUSH_36_BYTES: u8 = 0x24;
 
 /// Push 65 bytes (used in P2PK uncompressed pubkey: 0x41 <65-byte-pubkey>)
 pub const PUSH_65_BYTES: u8 = 0x41;
+
+/// Push 66 bytes (P-521 x-only / packed66 public key).
+pub const PUSH_66_BYTES: u8 = 0x42;
+
+/// Compressed secp256k1 public key prefix, even Y.
+pub const SECP256K1_PUBKEY_COMPRESSED_EVEN: u8 = 0x02;
+/// Compressed secp256k1 public key prefix, odd Y.
+pub const SECP256K1_PUBKEY_COMPRESSED_ODD: u8 = 0x03;
+/// Uncompressed secp256k1 public key prefix.
+pub const SECP256K1_PUBKEY_UNCOMPRESSED: u8 = 0x04;
 
 // ============================================================================
 // PROTOCOL CONSTANTS
