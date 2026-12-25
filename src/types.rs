@@ -476,14 +476,43 @@ pub struct TransactionOutput {
 ///
 /// Performance optimization: Uses SmallVec for inputs/outputs to eliminate
 /// heap allocations for the common case of 1-2 inputs/outputs (80%+ of transactions).
+///
+/// Production `SmallVec` deserialize reserves `size_hint` elements before any
+/// input is read. A crafted bincode length then asks the allocator for that
+/// reservation. Decode through `Vec`, which caps the initial reservation and
+/// grows only as elements arrive, then keep the inline `SmallVec` storage.
+#[cfg(feature = "production")]
+fn deserialize_tx_inputs<'de, D>(
+    deserializer: D,
+) -> Result<SmallVec<[TransactionInput; 2]>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let inputs = Vec::<TransactionInput>::deserialize(deserializer)?;
+    Ok(SmallVec::from_vec(inputs))
+}
+
+#[cfg(feature = "production")]
+fn deserialize_tx_outputs<'de, D>(
+    deserializer: D,
+) -> Result<SmallVec<[TransactionOutput; 2]>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let outputs = Vec::<TransactionOutput>::deserialize(deserializer)?;
+    Ok(SmallVec::from_vec(outputs))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Transaction {
     pub version: Natural,
     #[cfg(feature = "production")]
+    #[serde(deserialize_with = "deserialize_tx_inputs")]
     pub inputs: SmallVec<[TransactionInput; 2]>,
     #[cfg(not(feature = "production"))]
     pub inputs: Vec<TransactionInput>,
     #[cfg(feature = "production")]
+    #[serde(deserialize_with = "deserialize_tx_outputs")]
     pub outputs: SmallVec<[TransactionOutput; 2]>,
     #[cfg(not(feature = "production"))]
     pub outputs: Vec<TransactionOutput>,
