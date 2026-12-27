@@ -60,14 +60,13 @@ pub(crate) fn checked_slice_end(offset: usize, len: u64) -> Result<usize> {
 
 /// After the 4-byte `version`, read the compact input count and optional segwit wrapper.
 ///
-/// Matches [`UnserializeTransaction`] in Bitcoin Core: the first varint is always the input count.
-/// If it is zero, the next byte is an optional-features flag. `1` means BIP141 extended encoding
-/// (marker was absorbed into the empty `vin` vector); the real input-count varint follows. Flag `0`
-/// means no extension: `vin` and `vout` both stay empty and **no** output-count varint appears on
-/// the wire before `lock_time`.
+/// The first varint is always the input count. If it is zero, the next byte is the
+/// optional-features flag. Flag `1` means BIP141 extended encoding; the real input-count
+/// varint follows. Flag `0` means `vin` and `vout` stay empty and no output-count varint
+/// appears before `lock_time`. Do not detect SegWit by peeking `0x00 0x01` before that
+/// first varint: compact encoding of the input count is not always a single `0x00` byte.
 ///
-/// **Do not** detect segwit by peeking `0x00 0x01` before decoding that first varint: the compact
-/// encoding of the input count is not always a single `0x00` byte, so peeking mis-aligns the stream.
+/// Decision: docs/decisions/tx-input-count-after-version.md
 pub(crate) fn read_tx_input_count_after_version(
     data: &[u8],
     mut offset: usize,
@@ -75,6 +74,8 @@ pub(crate) fn read_tx_input_count_after_version(
     let (mut input_count, varint_len) = decode_varint(&data[offset..])?;
     offset += varint_len;
 
+    // Wire parse cap is 1_000_000, not MAX_INPUTS (100_000).
+    // Decision: docs/decisions/wire-count-cap-one-million.md
     if input_count > 1_000_000 {
         return Err(ConsensusError::Serialization(Cow::Owned(
             TransactionParseError::InvalidInputCount.to_string(),
@@ -130,11 +131,12 @@ pub fn serialize_transaction(tx: &Transaction) -> Vec<u8> {
 
 /// Append serialized transaction to buffer (shared logic for into/inner).
 ///
-/// When `vin` is empty and `vout` is non-empty, legacy `compact_size(0) || compact_size(n)` would
-/// serialize as `0x00 0x01…`, which our witness-aware deserializer (matching Bitcoin Core with
-/// witnesses allowed) reads as empty `vin` + **flag** `0x01`, not as `vout` count. Emit extended
-/// framing: dummy empty `vin`, flag `0x01`, real input count, then `vout` (see `SerializeTransaction`
-/// in Bitcoin Core).
+/// When `vin` is empty and `vout` is non-empty, write dummy empty `vin`, flag `0x01`,
+/// the real input count, then `vout`. Legacy `compact_size(0) || compact_size(n)` would
+/// serialize as `0x00 0x01…`, which the witness-aware deserializer reads as empty `vin`
+/// plus flag `0x01`, not as the output count.
+///
+/// Decision: docs/decisions/empty-vin-extended-framing.md
 #[inline(always)]
 fn serialize_transaction_append(result: &mut Vec<u8>, tx: &Transaction) {
     result.extend_from_slice(&(tx.version as u32).to_le_bytes());
@@ -177,6 +179,10 @@ pub fn serialize_transaction_into(dst: &mut Vec<u8>, tx: &Transaction) -> usize 
 /// Serialize a transaction in SegWit wire format.
 ///
 /// A witness slice whose length is not the input count is an error.
+/// When the transaction has inputs and every stack is empty, emit the legacy
+/// transaction. A witness flag with only empty stacks is not a legal encoding.
+///
+/// Decision: docs/decisions/empty-stacks-legacy-serialize.md
 pub fn serialize_transaction_with_witness(
     tx: &Transaction,
     witnesses: &[Witness],
@@ -191,9 +197,7 @@ pub fn serialize_transaction_with_witness(
             .into(),
         ));
     }
-    // A witness flag with only empty stacks is not a legal encoding. Emit the
-    // legacy transaction instead. Zero-input extended framing is unchanged:
-    // that transaction has no stacks to attach.
+    // Zero-input extended framing is unchanged: that transaction has no stacks to attach.
     if !tx.inputs.is_empty() && witnesses.iter().all(|stack| stack.is_empty()) {
         return Ok(serialize_transaction(tx));
     }
@@ -289,6 +293,9 @@ fn parse_inputs(data: &[u8], offset: &mut usize, count: u64) -> Result<TxInputVe
                 TransactionParseError::InsufficientBytes.to_string(),
             )));
         }
+        // Sequence is four unsigned bytes. Sign-extending would turn
+        // SEQUENCE_FINAL (`0xffffffff`) into a mismatched field.
+        // Decision: docs/decisions/sequence-unsigned-u32.md
         let sequence = u32::from_le_bytes([
             data[*offset],
             data[*offset + 1],
@@ -309,6 +316,9 @@ fn parse_inputs(data: &[u8], offset: &mut usize, count: u64) -> Result<TxInputVe
 
 /// Read the output-count varint (or return 0 on implicit-empty-outputs), then parse
 /// all transaction outputs, advancing `*offset` in place.
+///
+/// Each value is eight signed bytes. A negative amount stays negative so
+/// consensus can reject it. Decision: docs/decisions/output-value-signed-i64.md
 #[inline]
 fn parse_outputs(
     data: &[u8],
@@ -391,6 +401,7 @@ pub fn deserialize_transaction_with_witness(
     }
     // The wire version is four unsigned bytes. Sign-extending into the u64
     // field turned `0xffffffff` into `u64::MAX`.
+    // Decision: docs/decisions/tx-version-unsigned-u32.md
     let version = u32::from_le_bytes([
         data[offset],
         data[offset + 1],
@@ -430,6 +441,7 @@ pub fn deserialize_transaction_with_witness(
         // BIP144: the witness flag requires at least one non-empty stack.
         // A stack that contains an empty item still counts. This is not
         // IsWitnessEmpty, which also treats all-empty items as empty.
+        // Decision: docs/decisions/witness-empty-item-still-counts.md
         if input_count > 0 && all_witnesses.iter().all(|stack| stack.is_empty()) {
             return Err(ConsensusError::Serialization(Cow::Owned(
                 TransactionParseError::SuperfluousWitness.to_string(),
@@ -446,6 +458,8 @@ pub fn deserialize_transaction_with_witness(
             TransactionParseError::InsufficientBytes.to_string(),
         )));
     }
+    // Lock time is four unsigned bytes. Sign-extending would mishandle a
+    // high-bit Unix time. Decision: docs/decisions/lock-time-unsigned-u32.md
     let lock_time = u32::from_le_bytes([
         data[offset],
         data[offset + 1],

@@ -54,7 +54,12 @@ pub fn serialize_block_header(header: &BlockHeader) -> Vec<u8> {
     result
 }
 
-/// Deserialize a block header from Bitcoin wire format
+/// Deserialize a block header from Bitcoin wire format.
+///
+/// The version field is four bytes read as `i32` and sign-extended into `i64`.
+/// That is not the transaction-version path, which zero-extends a `u32`.
+///
+/// Decision: docs/decisions/header-version-signed-i32.md
 pub fn deserialize_block_header(data: &[u8]) -> Result<BlockHeader> {
     if data.len() < 80 {
         return Err(ConsensusError::Serialization(Cow::Owned(
@@ -80,6 +85,8 @@ pub fn deserialize_block_header(data: &[u8]) -> Result<BlockHeader> {
     merkle_root.copy_from_slice(&data[offset..offset + 32]);
     offset += 32;
 
+    // Timestamp, bits, and nonce are unsigned u32. Only version is signed.
+    // Decision: docs/decisions/header-time-bits-nonce-unsigned.md
     let timestamp = u32::from_le_bytes([
         data[offset],
         data[offset + 1],
@@ -194,6 +201,7 @@ pub fn serialize_block_with_witnesses(
 
     // Witness marker and stack belong inside each transaction, not after the
     // transaction count and not after every transaction body.
+    // Decision: docs/decisions/block-witness-inside-each-tx.md
     for (i, tx) in block.transactions.iter().enumerate() {
         let tx_witnesses = witnesses.get(i);
         let use_witness = include_witness

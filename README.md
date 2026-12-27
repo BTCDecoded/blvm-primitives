@@ -5,6 +5,8 @@
 [![CI](https://github.com/BTCDecoded/blvm-primitives/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BTCDecoded/blvm-primitives/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
+Comment decisions: [docs/decisions/README.md](docs/decisions/README.md).
+
 Foundational types, serialization, crypto, and config for Bitcoin consensus and protocol layers.
 
 Part of [Bitcoin Commons](https://btcdecoded.org) BLVM. This crate is the shared foundation that **blvm-consensus** and **blvm-protocol** depend on, enabling parallel compilation and a clear split between consensus rules and protocol abstraction.

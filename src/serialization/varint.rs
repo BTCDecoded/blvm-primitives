@@ -65,6 +65,10 @@ pub fn encode_varint(value: u64) -> Vec<u8> {
 /// Decode a Bitcoin VarInt from bytes
 ///
 /// Returns the decoded value and the number of bytes consumed.
+/// Only the canonical compact size is accepted. A longer form of a value that
+/// fits in a shorter prefix is `InvalidEncoding`.
+///
+/// Decision: docs/decisions/varint-decode-rejects-nonminimal.md
 pub fn decode_varint(data: &[u8]) -> Result<(u64, usize)> {
     if data.is_empty() {
         return Err(ConsensusError::Serialization(Cow::Owned(

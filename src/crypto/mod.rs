@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 #[cfg(target_arch = "x86_64")]
 pub mod avx2_batch;
 // Portable equality with an x86_64 AVX2 fast path. CTV calls this on every arch.
+// Decision: docs/decisions/hash-eq-portable-module.md
 pub mod hash_compare;
 #[cfg(target_arch = "x86_64")]
 pub mod sha256_avx2;
@@ -87,6 +88,9 @@ impl OptimizedSha256 {
     /// Priority:
     /// 1. SHA-NI (Intel SHA Extensions) - 10-15x faster for single hashes
     /// 2. sha2 crate with asm - baseline fallback
+    ///
+    /// Single-hash dispatch is SHA-NI, then `sha2`. AVX2 is not this path.
+    /// Decision: docs/decisions/sha-ni-before-sha2-single-hash.md
     ///
     /// For batch operations, see batch_sha256 in optimizations module.
     pub fn hash(&self, data: &[u8]) -> [u8; 32] {

@@ -31,6 +31,9 @@ const MAX_SAFE_VALUE: i64 = MAX_MONEY / 2;
 ///
 /// This function maintains the same safety guarantees as `checked_add`,
 /// but with better performance for common cases.
+///
+/// Production uses manual checks on same-sign paths. Other builds use `checked_add`.
+/// Decision: docs/decisions/safe-arith-production-manual.md
 #[inline(always)]
 #[cfg(feature = "production")]
 pub fn safe_add(a: i64, b: i64) -> Result<i64> {

@@ -67,6 +67,9 @@ impl ByteSpan {
 ///
 /// `prevout_off` points directly to the 36-byte `[txid(32) || vout_le(4)]` wire slice in
 /// [`FlatBlock::raw_bytes`], keeping the input table small and L2-cache friendly.
+/// The row stays 24 bytes and does not copy an `OutPoint`.
+///
+/// Decision: docs/decisions/flat-input-prevout-offset.md
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct FlatInputMeta {
@@ -204,6 +207,7 @@ impl FlatBlock {
         })?;
         // Each valid serialized tx is at least 10 bytes (version + counts + locktime).
         // Cap initial preallocation to prevent OOM on a truncated header claiming huge tx_count.
+        // Decision: docs/decisions/flat-block-tx-prealloc-cap.md
         let cap_txs = tx_count.min(data.len().saturating_sub(offset) / 10 + 1);
         let mut txs = Vec::with_capacity(cap_txs);
         let mut inputs = Vec::with_capacity(cap_txs * 2);
@@ -743,6 +747,11 @@ impl<'a> FlatTxRef<'a> {
     }
 
     /// Compute the non-witness double-SHA256 `txid` directly from the wire spans.
+    ///
+    /// SegWit with inputs, or with zero outputs, hashes version, the non-witness
+    /// body, and lock time. Other transactions hash `non_wit_body` as one span.
+    ///
+    /// Decision: docs/decisions/flat-txid-skips-segwit-witness.md
     #[inline]
     pub fn tx_id(&self) -> Hash {
         let raw = self.block.raw.as_ref();
