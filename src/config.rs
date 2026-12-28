@@ -74,6 +74,8 @@ pub struct BlockValidationConfig {
     /// `Default` and a serde record that omits this field leave it at 0: this
     /// struct does not carry a network. Use [`BlockValidationConfig::for_network`]
     /// or [`minimum_chain_work_for_network`] when the network is known.
+    ///
+    /// Decision: docs/decisions/default-chain-work-unset.md
     #[serde(default)]
     pub n_minimum_chain_work: u128,
 }
@@ -84,6 +86,8 @@ pub struct BlockValidationConfig {
 /// is `0x1128750f82f4c366153a3a030`. Testnet, testnet4, and signet use those
 /// networks' own floors, which are below the mainnet floor. Regtest is 0.
 /// Each value fits in `u128`.
+///
+/// Decision: docs/decisions/chain-work-floors-per-network.md
 pub fn minimum_chain_work_for_network(network: Network) -> u128 {
     match network {
         Network::Mainnet => 0x1128750f82f4c366153a3a030,
@@ -105,6 +109,7 @@ impl Default for BlockValidationConfig {
             // Core skips script/signature verification for all blocks below this height when the
             // chain's total work meets nMinimumChainWork — BLVM must do the same to avoid false
             // divergences on blocks that were accepted historically without script validation.
+            // Decision: docs/decisions/assume-valid-height-938343.md
             assume_valid_height: 938343,
             assume_valid_hash: None,
             n_minimum_chain_work: 0,

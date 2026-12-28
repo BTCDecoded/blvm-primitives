@@ -18,11 +18,11 @@ pub const MAX_BLOCK_WEIGHT: usize = 4_000_000;
 /// Upper bound on the number of transactions in any consensus-valid block.
 ///
 /// Consensus does not fix a tx-count limit; it follows from `MAX_BLOCK_WEIGHT` (BIP141).
-/// Mainnet has included blocks with **12k+** transactions (e.g. dense 2015–2016 spam eras);
-/// a 10k cap incorrectly rejects valid blocks and panicked in `compute_block_tx_ids`.
+/// A 10k cap rejects valid mainnet blocks. The bound uses a loose per-tx minimum of
+/// about 60 WU, so `MAX_BLOCK_WEIGHT / 60` sits above any block that can pass the weight
+/// check.
 ///
-/// Uses a loose per-tx minimum weight (~60 WU) so `MAX_BLOCK_WEIGHT / 60` safely exceeds
-/// any block that could pass weight check (real minimum per tx is higher).
+/// Decision: docs/decisions/max-tx-count-weight-over-60.md
 pub const MAX_TRANSACTIONS_PER_BLOCK: usize = MAX_BLOCK_WEIGHT / 60;
 
 /// Maximum block size (deprecated - use MAX_BLOCK_WEIGHT for SegWit blocks)
@@ -53,7 +53,9 @@ pub const MAX_SCRIPT_OPS: usize = 201;
 pub const MAX_SCRIPT_ELEMENT_SIZE: usize = 520;
 
 /// Maximum script element and push size in tapscripts containing `OP_CHECKSHRINCS*`
-/// (Hashcover / bip-checkshrincs).
+/// (Hashcover / bip-checkshrincs). Other scripts keep the 520-byte cap.
+///
+/// Decision: docs/decisions/shrincs-element-cap-6000.md
 pub const MAX_SHRINCS_SCRIPT_ELEMENT_SIZE: usize = 6000;
 
 /// Size of a bare SHRINCS public key in tapscript (`pk_seed || sl_root || sf_root`, 48 bytes).
@@ -214,6 +216,9 @@ pub const BIP16_P2SH_ACTIVATION_MAINNET: u64 = 173_805;
 /// BIP16: P2SH (Pay-to-Script-Hash) - Testnet activation height
 ///
 /// Reference: BIP16, always active on testnet
+/// Height 0 means active at genesis. BIP16 is not remapped to `u64::MAX`.
+///
+/// Decision: docs/decisions/bip16-always-on-test-regtest.md
 pub const BIP16_P2SH_ACTIVATION_TESTNET: u64 = 0;
 
 /// BIP16: P2SH (Pay-to-Script-Hash) - Regtest activation height
@@ -235,6 +240,9 @@ pub const BIP34_ACTIVATION_TESTNET: u64 = 21_111;
 /// BIP34: Block Height in Coinbase - Regtest activation height
 ///
 /// Bitcoin Core activates BIP34 at height 1 on regtest, so the version-1 genesis stays valid.
+/// BIP66, BIP65, and BIP112 also start at 1 on regtest.
+///
+/// Decision: docs/decisions/regtest-bip34-family-height-one.md
 pub const BIP34_ACTIVATION_REGTEST: u64 = 1;
 
 /// BIP66: Strict DER Signatures - Mainnet activation height
@@ -281,6 +289,8 @@ pub const BIP112_CSV_ACTIVATION_MAINNET: u64 = 419_328;
 ///
 /// Reference: Bitcoin Core `consensus.CSVHeight` for `CTestNetParams` (`kernel/chainparams.cpp`).
 /// Testnet CSV activates later than mainnet (770112), unlike some other deployments.
+///
+/// Decision: docs/decisions/csv-testnet-later-than-mainnet.md
 pub const BIP112_CSV_ACTIVATION_TESTNET: u64 = 770_112;
 
 /// BIP112/BIP113: CSV - Regtest activation height
@@ -373,6 +383,8 @@ pub const BIP54_ACTIVATION_TESTNET: u64 = u64::MAX;
 ///
 /// Set to u64::MAX so regtest matches mainnet/testnet (BIP54 off by default).
 /// To test BIP54 on regtest, use a lower activation (e.g. 0) via config or override.
+///
+/// Decision: docs/decisions/bip54-defaults-disabled.md
 pub const BIP54_ACTIVATION_REGTEST: u64 = u64::MAX;
 
 /// Hashcover (BIP360 P2MR + bip-checkshrincs) - Mainnet default activation height (disabled).
@@ -383,6 +395,9 @@ pub const HASHCOVER_ACTIVATION_TESTNET: u64 = u64::MAX;
 
 /// Hashcover (BIP360 P2MR + bip-checkshrincs) - Regtest default activation height.
 /// Matches the `bitcoin-hashcover/bitcoin` reference implementation (active from height 1).
+/// Mainnet and testnet defaults stay `u64::MAX`.
+///
+/// Decision: docs/decisions/hashcover-regtest-height-one.md
 pub const HASHCOVER_ACTIVATION_REGTEST: u64 = 1;
 
 // ============================================================================
@@ -415,6 +430,8 @@ const fn reverse_hash32(h: [u8; 32]) -> [u8; 32] {
 /// Bitcoin displays block hashes with the leading zero bytes first ([`GENESIS_BLOCK_HASH`]).
 /// P2P messages (`GetHeaders` locators), block header `prev_block_hash`, and typical
 /// `double_sha256(header)` output use this reversed layout.
+///
+/// Decision: docs/decisions/genesis-hash-internal-reversed.md
 pub const GENESIS_BLOCK_HASH_INTERNAL: [u8; 32] = reverse_hash32(GENESIS_BLOCK_HASH);
 
 /// Genesis block timestamp (Unix timestamp)

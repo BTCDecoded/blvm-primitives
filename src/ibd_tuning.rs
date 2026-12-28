@@ -74,6 +74,8 @@ pub const PIPPENGER_MIN_CHUNK: usize = 88;
 /// Chunk threshold: single batch when n <= this. Above = split for parallelism.
 /// Precedence: config_override > env > hardware-derived > 128.
 /// Hardware-derived: many-core (16+) → 96 (more parallelism); few-core → 128.
+///
+/// Decision: docs/decisions/chunk-threshold-many-core-96.md
 pub fn chunk_threshold_config_or_hardware(config_override: Option<usize>) -> usize {
     config_override
         .or_else(|| {
@@ -140,6 +142,8 @@ pub fn compute_chunk_ranges(n: usize, num_chunks: usize, min_chunk: usize) -> Ve
 /// Chunk size for batch hash operations (SHA256, HASH160). Cache-friendly, fits in L1.
 /// Hardware-derived from L3 when known (L3/256 clamped 8–32); otherwise 16.
 /// Used by simd_vectorization for batch hashing.
+///
+/// Decision: docs/decisions/hash-batch-chunk-l3.md
 pub fn hash_batch_chunk_size() -> usize {
     let p = hardware_profile();
     let from_l3 = p.l3_cache_kb.map(|kb| (kb / 256) as usize);

@@ -55,6 +55,10 @@ macro_rules! tx_outputs {
 pub type Hash = [u8; 32];
 
 /// Byte string type
+///
+/// Transaction scripts stay `Vec<u8>`. Only `UTXO.script_pubkey` uses `SharedByteString`.
+///
+/// Decision: docs/decisions/tx-scripts-stay-vec.md
 pub type ByteString = Vec<u8>;
 
 /// Witness data: stack of witness elements (SegWit/Taproot)
@@ -64,14 +68,17 @@ pub type ByteString = Vec<u8>;
 pub type Witness = Vec<ByteString>;
 
 /// Maximum script_pubkey stored inline (no `Arc` heap allocation). On-disk format is unaffected
-/// (custom Serde serializes only the live bytes). 35 bytes covers P2WPKH (22), P2SH (23),
-/// P2PKH (25), P2WSH (34), P2TR (34), and compressed P2PK (35) — avoiding heap `Arc<[u8]>`
-/// churn on post-Taproot blocks (where 34-byte P2TR scripts dominate) at +8 bytes per
-/// `SharedByteString` (32 -> 40 bytes; `UTXO` becomes 64 bytes = one cache line).
+/// (custom Serde serializes only the live bytes). 35 covers P2WSH, P2TR, and compressed P2PK.
+/// A 32-byte cap would heap-allocate those scripts. `SharedByteString` is 40 bytes; `UTXO` is 64.
+///
+/// Decision: docs/decisions/shared-byte-inline-cap-35.md
 const SHARED_BYTE_INLINE_CAP: usize = 35;
 
 /// Live count of SharedByteString instances using heap Arc<[u8]> (script > 35 bytes).
 /// Only updated when the `alloc-counters` feature is enabled (off in release builds).
+/// Default and `production` leave that feature off.
+///
+/// Decision: docs/decisions/alloc-counters-feature-gate.md
 pub static SBS_SHARED_LIVE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 /// Total Shared variants ever created (never decremented).
 /// Only updated when the `alloc-counters` feature is enabled (off in release builds).
@@ -145,6 +152,7 @@ impl SharedByteString {
 // Manual Clone (not `#[derive]`): when `alloc-counters` is enabled, SharedRepr::Shared
 // bumps SBS_SHARED_LIVE on clone. Arc<[u8]> refcount increments with no new heap alloc;
 // SBS_SHARED_TOTAL counts distinct heap allocations (from_bytes only).
+// Decision: docs/decisions/shared-repr-manual-clone.md
 impl Clone for SharedRepr {
     #[inline]
     fn clone(&self) -> Self {
@@ -339,7 +347,10 @@ impl Network {
 
     /// Get human-readable part (HRP) for Bech32 encoding
     ///
-    /// Used by blvm-protocol for address encoding (BIP173/350/351)
+    /// Used by blvm-protocol for address encoding (BIP173/350/351).
+    /// Testnet, testnet4, and signet share `tb`.
+    ///
+    /// Decision: docs/decisions/hrp-tb-shared-test-networks.md
     pub fn hrp(&self) -> &'static str {
         match self {
             Network::Mainnet => "bc",
@@ -448,6 +459,9 @@ impl std::ops::Deref for BlockHash {
 /// OutPoint: 𝒪 = ℍ × ℕ
 ///
 /// Uses u32 for index (Bitcoin wire format); saves 24 bytes vs repr(align(64)) padding.
+/// The index is four unsigned bytes, not `Natural`.
+///
+/// Decision: docs/decisions/outpoint-index-u32.md
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct OutPoint {
     pub hash: Hash,
@@ -458,6 +472,9 @@ pub struct OutPoint {
 ///
 /// Performance optimization: Hot fields (prevout, sequence) grouped together
 /// for better cache locality. script_sig is accessed less frequently.
+/// Wire serialize still writes prevout, script_sig, then sequence.
+///
+/// Decision: docs/decisions/tx-input-hot-fields-first.md
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransactionInput {
     pub prevout: OutPoint,      // Hot: 40 bytes (frequently accessed)
@@ -476,6 +493,9 @@ pub struct TransactionOutput {
 ///
 /// Performance optimization: Uses SmallVec for inputs/outputs to eliminate
 /// heap allocations for the common case of 1-2 inputs/outputs (80%+ of transactions).
+/// Production inline capacity is 2. Non-production builds keep `Vec`.
+///
+/// Decision: docs/decisions/smallvec-inline-two.md
 ///
 /// Production `SmallVec` deserialize reserves `size_hint` elements before any
 /// input is read. A crafted bincode length then asks the allocator for that
@@ -565,6 +585,8 @@ pub static LARGE_TX_SLICE_LIVE: AtomicI64 = AtomicI64::new(0);
 pub static LARGE_TX_SLICE_BYTES: AtomicU64 = AtomicU64::new(0);
 
 /// Inclusive jemalloc-large window that covers the 768KiB / 1.00 / 1.25 / 1.50 MiB classes.
+///
+/// Decision: docs/decisions/large-tx-slice-window.md
 pub const TX_SLICE_LARGE_MIN: usize = 786_432;
 pub const TX_SLICE_LARGE_MAX: usize = 1_572_864;
 
@@ -585,9 +607,9 @@ fn note_block_new(n_tx: usize) {
 
 #[inline]
 fn note_block_drop(n_tx: usize) {
-    // i64 saturating_sub floors at i64::MIN, not 0. M-1 claimed this could
-    // not go negative; dest S-15 printed Block_live=-455775 because wire
-    // decode used a struct literal (no increment) and Drop still decremented.
+    // i64 saturating_sub floors at i64::MIN, not 0. A struct-literal Block
+    // does not increment, and Drop still runs, so the live counter floors at 0.
+    // Decision: docs/decisions/block-live-drop-floors-zero.md
     BLOCK_LIVE
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
             Some(if v > 0 { v - 1 } else { 0 })
@@ -613,6 +635,8 @@ fn note_block_drop(n_tx: usize) {
 /// Performance optimization: Uses Box<[Transaction]> instead of Vec<Transaction>
 /// since transactions are never modified after block creation. This saves 8 bytes
 /// (no capacity field) and provides better cache usage.
+///
+/// Decision: docs/decisions/block-tx-boxed-slice.md
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Block {
     pub header: BlockHeader,
@@ -674,6 +698,8 @@ pub struct UTXO {
 ///
 /// Arc<UTXO> avoids ~1500+ clones/block during IBD supplement_utxo_map and apply_sync_batch.
 /// In production builds, uses FxHashMap for 2-3x faster lookups in large UTXO sets.
+///
+/// Decision: docs/decisions/utxo-set-stores-arc.md
 #[cfg(feature = "production")]
 pub type UtxoSet = FxHashMap<OutPoint, std::sync::Arc<UTXO>>;
 
