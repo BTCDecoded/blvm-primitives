@@ -106,6 +106,13 @@ pub enum ConsensusError {
 
     #[error("Invalid prevouts count: expected {0}, got {1}")]
     InvalidPrevoutsCount(usize, usize),
+
+    /// Chain data that validation needs was missing or could not be read.
+    ///
+    /// This is a local failure. It says nothing about whether the block is valid,
+    /// so the block must not be marked invalid and may be tried again.
+    #[error("Validation context unavailable: {0}")]
+    ContextUnavailable(Cow<'static, str>),
 }
 
 pub type Result<T> = std::result::Result<T, ConsensusError>;
