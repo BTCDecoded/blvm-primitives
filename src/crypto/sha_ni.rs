@@ -317,32 +317,6 @@ unsafe fn sha256_ni_impl(data: &[u8]) -> [u8; 32] {
         state0 = _mm_blend_epi16(t1, t2, 0xF0);
         state1 = _mm_alignr_epi8(t2, t1, 0x08);
 
-        // DEBUG: Log state values after Unshuffle (only when SHA_NI_DEBUG=1)
-        // Cached: was std::env::var() per hash — compute_block_tx_ids does ~4000+ sha256/block.
-        {
-            use std::sync::OnceLock;
-            static SHA_NI_DEBUG: OnceLock<bool> = OnceLock::new();
-            if *SHA_NI_DEBUG.get_or_init(|| std::env::var("SHA_NI_DEBUG").is_ok()) {
-                let s0_0 = _mm_extract_epi32(state0, 0) as u32;
-                let s0_1 = _mm_extract_epi32(state0, 1) as u32;
-                let s0_2 = _mm_extract_epi32(state0, 2) as u32;
-                let s0_3 = _mm_extract_epi32(state0, 3) as u32;
-                let s1_0 = _mm_extract_epi32(state1, 0) as u32;
-                let s1_1 = _mm_extract_epi32(state1, 1) as u32;
-                let s1_2 = _mm_extract_epi32(state1, 2) as u32;
-                let s1_3 = _mm_extract_epi32(state1, 3) as u32;
-                eprintln!(
-                    "SHA-NI DEBUG: After Unshuffle - state0 = [{s0_0:08x}, {s0_1:08x}, {s0_2:08x}, {s0_3:08x}]"
-                );
-                eprintln!(
-                    "SHA-NI DEBUG: After Unshuffle - state1 = [{s1_0:08x}, {s1_1:08x}, {s1_2:08x}, {s1_3:08x}]"
-                );
-                eprintln!(
-                    "SHA-NI DEBUG: Expected final hash (empty input): e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-                );
-            }
-        }
-
         // After Unshuffle, state is back in standard layout: state0=[h0,h1,h2,h3], state1=[h4,h5,h6,h7]
         // Extract in sequential order
         let h0 = _mm_extract_epi32(state0, 0) as u32;
