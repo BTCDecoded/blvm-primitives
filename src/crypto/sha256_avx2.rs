@@ -291,15 +291,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         let mut g = _mm256_set1_epi32(INITIAL_HASH.0[6] as i32);
         let mut h = _mm256_set1_epi32(INITIAL_HASH.0[7] as i32);
 
-        #[cfg(debug_assertions)]
-        {
-            let a_init = _mm256_extract_epi32(a, 0) as u32;
-            let h_init = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG Transform 1 initial state: a=0x{a_init:08x} (expected 0x6a09e667), h=0x{h_init:08x} (expected 0x5be0cd19)"
-            );
-        }
-
         // Message schedule (W array)
         let mut w0: __m256i;
         let mut w1: __m256i;
@@ -321,32 +312,9 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         // Rounds 0-15: Read from input
         w0 = read8(input, 0);
         // Debug: Check what we read for zero input
-        #[cfg(debug_assertions)]
-        {
-            let w0_val = _mm256_extract_epi32(w0, 0) as u32;
-            let w0_val_7 = _mm256_extract_epi32(w0, 7) as u32;
-            println!(
-                "DEBUG: w0 after read8 and shuffle: index 0 = 0x{w0_val:08x}, index 7 = 0x{w0_val_7:08x}"
-            );
-            if w0_val == 0 && w0_val_7 == 0 {
-                println!("DEBUG: w0 is zero (expected for zero input)");
-            }
-        }
         round!(a, b, c, d, e, f, g, h, add(k(K_ARRAY.0[0]), w0));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_round0 = _mm256_extract_epi32(a, 0) as u32;
-            let h_after_round0 = _mm256_extract_epi32(h, 0) as u32;
-            println!("DEBUG After round 0: a=0x{a_after_round0:08x}, h=0x{h_after_round0:08x}");
-        }
         w1 = read8(input, 4);
         round!(h, a, b, c, d, e, f, g, add(k(K_ARRAY.0[1]), w1));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_round1 = _mm256_extract_epi32(a, 0) as u32;
-            let h_after_round1 = _mm256_extract_epi32(h, 0) as u32;
-            println!("DEBUG After round 1: a=0x{a_after_round1:08x}, h=0x{h_after_round1:08x}");
-        }
         w2 = read8(input, 8);
         round!(g, h, a, b, c, d, e, f, add(k(K_ARRAY.0[2]), w2));
         w3 = read8(input, 12);
@@ -359,15 +327,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         round!(c, d, e, f, g, h, a, b, add(k(K_ARRAY.0[6]), w6));
         w7 = read8(input, 28);
         round!(b, c, d, e, f, g, h, a, add(k(K_ARRAY.0[7]), w7));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_round7 = _mm256_extract_epi32(a, 0) as u32;
-            let b_after_round7 = _mm256_extract_epi32(b, 0) as u32;
-            let h_after_round7 = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG After round 7: a=0x{a_after_round7:08x}, b=0x{b_after_round7:08x}, h=0x{h_after_round7:08x}"
-            );
-        }
         w8 = read8(input, 32);
         round!(a, b, c, d, e, f, g, h, add(k(K_ARRAY.0[8]), w8));
         w9 = read8(input, 36);
@@ -384,51 +343,16 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         round!(c, d, e, f, g, h, a, b, add(k(K_ARRAY.0[14]), w14));
         w15 = read8(input, 60);
         round!(b, c, d, e, f, g, h, a, add(k(K_ARRAY.0[15]), w15));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_round15 = _mm256_extract_epi32(a, 0) as u32;
-            let h_after_round15 = _mm256_extract_epi32(h, 0) as u32;
-            println!("DEBUG After round 15: a=0x{a_after_round15:08x}, h=0x{h_after_round15:08x}");
-        }
 
         // Rounds 16-63: Message schedule
         // Formula: Inc(w0, sigma1(w14), w9, sigma0(w1)) = Add(Add(w0, sigma1(w14)), Add(w9, sigma0(w1)))
-        #[cfg(debug_assertions)]
-        {
-            let w0_before = _mm256_extract_epi32(w0, 0) as u32;
-            let w14_val = _mm256_extract_epi32(w14, 0) as u32;
-            let w9_val = _mm256_extract_epi32(w9, 0) as u32;
-            let w1_val = _mm256_extract_epi32(w1, 0) as u32;
-            println!(
-                "DEBUG Round 16 before inc4: w0=0x{w0_before:08x}, w14=0x{w14_val:08x}, w9=0x{w9_val:08x}, w1=0x{w1_val:08x}"
-            );
-        }
         helpers::inc4(
             &mut w0,
             helpers::sigma1_small(w14),
             w9,
             helpers::sigma0_small(w1),
         );
-        #[cfg(debug_assertions)]
-        {
-            let w0_after_inc = _mm256_extract_epi32(w0, 0) as u32;
-            println!("DEBUG After inc4 w0 (round 16): w0=0x{w0_after_inc:08x}");
-        }
         round!(a, b, c, d, e, f, g, h, add(k(K_ARRAY.0[16]), w0));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_round16 = _mm256_extract_epi32(a, 0) as u32;
-            let b_after_round16 = _mm256_extract_epi32(b, 0) as u32;
-            let c_after_round16 = _mm256_extract_epi32(c, 0) as u32;
-            let d_after_round16 = _mm256_extract_epi32(d, 0) as u32;
-            let e_after_round16 = _mm256_extract_epi32(e, 0) as u32;
-            let f_after_round16 = _mm256_extract_epi32(f, 0) as u32;
-            let g_after_round16 = _mm256_extract_epi32(g, 0) as u32;
-            let h_after_round16 = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG After round 16: a=0x{a_after_round16:08x} b=0x{b_after_round16:08x} c=0x{c_after_round16:08x} d=0x{d_after_round16:08x} e=0x{e_after_round16:08x} f=0x{f_after_round16:08x} g=0x{g_after_round16:08x} h=0x{h_after_round16:08x}"
-            );
-        }
         helpers::inc4(
             &mut w1,
             helpers::sigma1_small(w15),
@@ -443,11 +367,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
             helpers::sigma0_small(w3),
         );
         round!(g, h, a, b, c, d, e, f, add(k(K_ARRAY.0[18]), w2));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_round18 = _mm256_extract_epi32(a, 0) as u32;
-            println!("DEBUG After round 18: a=0x{a_after_round18:08x}");
-        }
         helpers::inc4(
             &mut w3,
             helpers::sigma1_small(w1),
@@ -462,11 +381,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
             helpers::sigma0_small(w5),
         );
         round!(e, f, g, h, a, b, c, d, add(k(K_ARRAY.0[20]), w4));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_round20 = _mm256_extract_epi32(a, 0) as u32;
-            println!("DEBUG After round 20: a=0x{a_after_round20:08x}");
-        }
         helpers::inc4(
             &mut w5,
             helpers::sigma1_small(w3),
@@ -537,69 +451,14 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
             helpers::sigma0_small(w15),
         );
         round!(c, d, e, f, g, h, a, b, add(k(K_ARRAY.0[30]), w14));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_round30 = _mm256_extract_epi32(a, 0) as u32;
-            println!("DEBUG After round 30: a=0x{a_after_round30:08x}");
-        }
         // Message schedule Transform 1 round 31: Inc(w15, sigma1(w13), w8, sigma0(w0)) - no k(0x100) in Transform 1
-        #[cfg(debug_assertions)]
-        {
-            let a_before_round31 = _mm256_extract_epi32(a, 0) as u32;
-            let b_before_round31 = _mm256_extract_epi32(b, 0) as u32;
-            let c_before_round31 = _mm256_extract_epi32(c, 0) as u32;
-            let d_before_round31 = _mm256_extract_epi32(d, 0) as u32;
-            let e_before_round31 = _mm256_extract_epi32(e, 0) as u32;
-            let f_before_round31 = _mm256_extract_epi32(f, 0) as u32;
-            let g_before_round31 = _mm256_extract_epi32(g, 0) as u32;
-            let h_before_round31 = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG Before round 31: a=0x{a_before_round31:08x} b=0x{b_before_round31:08x} c=0x{c_before_round31:08x} d=0x{d_before_round31:08x} e=0x{e_before_round31:08x} f=0x{f_before_round31:08x} g=0x{g_before_round31:08x} h=0x{h_before_round31:08x}"
-            );
-            let w15_before = _mm256_extract_epi32(w15, 0) as u32;
-            let w13_val = _mm256_extract_epi32(w13, 0) as u32;
-            let w8_val = _mm256_extract_epi32(w8, 0) as u32;
-            let w0_val = _mm256_extract_epi32(w0, 0) as u32;
-            let w11_val = _mm256_extract_epi32(w11, 0) as u32;
-            let w6_val = _mm256_extract_epi32(w6, 0) as u32;
-            println!(
-                "DEBUG w15 before inc4: 0x{w15_before:08x}, w13: 0x{w13_val:08x}, w8: 0x{w8_val:08x}, w0: 0x{w0_val:08x}"
-            );
-            println!("DEBUG w11: 0x{w11_val:08x}, w6: 0x{w6_val:08x}");
-            let sigma1_w13 = _mm256_extract_epi32(helpers::sigma1_small(w13), 0) as u32;
-            let sigma0_w0 = _mm256_extract_epi32(helpers::sigma0_small(w0), 0) as u32;
-            println!(
-                "DEBUG sigma1_small(w13): 0x{sigma1_w13:08x}, sigma0_small(w0): 0x{sigma0_w0:08x}"
-            );
-        }
         helpers::inc4(
             &mut w15,
             helpers::sigma1_small(w13),
             w8,
             helpers::sigma0_small(w0),
         );
-        #[cfg(debug_assertions)]
-        {
-            let w15_after = _mm256_extract_epi32(w15, 0) as u32;
-            println!("DEBUG w15 after inc4: 0x{w15_after:08x}");
-            let k31 = K_ARRAY.0[31];
-            println!("DEBUG K_ARRAY.0[31] = 0x{k31:08x}");
-        }
         round!(b, c, d, e, f, g, h, a, add(k(K_ARRAY.0[31]), w15));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_round31 = _mm256_extract_epi32(a, 0) as u32;
-            let b_after_round31 = _mm256_extract_epi32(b, 0) as u32;
-            let c_after_round31 = _mm256_extract_epi32(c, 0) as u32;
-            let d_after_round31 = _mm256_extract_epi32(d, 0) as u32;
-            let e_after_round31 = _mm256_extract_epi32(e, 0) as u32;
-            let f_after_round31 = _mm256_extract_epi32(f, 0) as u32;
-            let g_after_round31 = _mm256_extract_epi32(g, 0) as u32;
-            let h_after_round31 = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG After round 31: a=0x{a_after_round31:08x} b=0x{b_after_round31:08x} c=0x{c_after_round31:08x} d=0x{d_after_round31:08x} e=0x{e_after_round31:08x} f=0x{f_after_round31:08x} g=0x{g_after_round31:08x} h=0x{h_after_round31:08x}"
-            );
-        }
         helpers::inc4(
             &mut w0,
             helpers::sigma1_small(w14),
@@ -824,39 +683,8 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
             helpers::sigma0_small(w0),
         );
         round!(b, c, d, e, f, g, h, a, add(k(K_ARRAY.0[63]), w15));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_round63 = _mm256_extract_epi32(a, 0) as u32;
-            let b_after_round63 = _mm256_extract_epi32(b, 0) as u32;
-            let c_after_round63 = _mm256_extract_epi32(c, 0) as u32;
-            let d_after_round63 = _mm256_extract_epi32(d, 0) as u32;
-            let e_after_round63 = _mm256_extract_epi32(e, 0) as u32;
-            let f_after_round63 = _mm256_extract_epi32(f, 0) as u32;
-            let g_after_round63 = _mm256_extract_epi32(g, 0) as u32;
-            let h_after_round63 = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG After round 63: a=0x{a_after_round63:08x} b=0x{b_after_round63:08x} c=0x{c_after_round63:08x} d=0x{d_after_round63:08x} e=0x{e_after_round63:08x} f=0x{f_after_round63:08x} g=0x{g_after_round63:08x} h=0x{h_after_round63:08x}"
-            );
-            // Expected state after 64 rounds for zero input (before adding initial hash)
-            // First SHA256 of 64 zero bytes should produce: 0x42fda5f5 (little-endian of first word)
-            // So a should be: 0x42fda5f5 - 0x6a09e667 = 0xd8f3bf8e
-            println!("DEBUG Expected a after round 63: 0xd8f3bf8e (0x42fda5f5 - 0x6a09e667)");
-            println!(
-                "DEBUG Difference: 0x{:08x}",
-                a_after_round63.wrapping_sub(0xd8f3bf8e)
-            );
-        }
 
         // Add initial hash values (Transform 1 complete)
-        #[cfg(debug_assertions)]
-        {
-            let a_before = _mm256_extract_epi32(a, 0) as u32;
-            let h_before = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG Transform 1 before adding initial hash: a=0x{a_before:08x}, h=0x{h_before:08x}"
-            );
-            println!("Expected SHA256(64 zeros) first word: 0xf5a5fd42");
-        }
         a = add(a, k(INITIAL_HASH.0[0]));
         b = add(b, k(INITIAL_HASH.0[1]));
         c = add(c, k(INITIAL_HASH.0[2]));
@@ -865,25 +693,8 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         f = add(f, k(INITIAL_HASH.0[5]));
         g = add(g, k(INITIAL_HASH.0[6]));
         h = add(h, k(INITIAL_HASH.0[7]));
-        #[cfg(debug_assertions)]
-        {
-            let a_after = _mm256_extract_epi32(a, 0) as u32;
-            let h_after = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG Transform 1 after adding initial hash: a=0x{a_after:08x}, h=0x{h_after:08x}"
-            );
-            println!("Expected: a=0xf5a5fd42 (from SHA256(64 zeros))");
-        }
 
         // Save state for Transform 3
-        #[cfg(debug_assertions)]
-        {
-            let a_before_t2 = _mm256_extract_epi32(a, 0) as u32;
-            let b_before_t2 = _mm256_extract_epi32(b, 0) as u32;
-            println!(
-                "DEBUG Transform 2 starting state: a=0x{a_before_t2:08x}, b=0x{b_before_t2:08x}"
-            );
-        }
         let t0 = a;
         let t1 = b;
         let t2 = c;
@@ -963,16 +774,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         round!(b, c, d, e, f, g, h, a, k(0x4c191d76));
 
         // Combine Transform 1 and Transform 2 results
-        #[cfg(debug_assertions)]
-        {
-            let t0_val = _mm256_extract_epi32(t0, 0) as u32;
-            let t1_val = _mm256_extract_epi32(t1, 0) as u32;
-            let a_t2_val = _mm256_extract_epi32(a, 0) as u32;
-            let b_t2_val = _mm256_extract_epi32(b, 0) as u32;
-            println!(
-                "DEBUG Before combining: t0=0x{t0_val:08x}, t1=0x{t1_val:08x}, Transform2_a=0x{a_t2_val:08x}, Transform2_b=0x{b_t2_val:08x}"
-            );
-        }
         w0 = add(t0, a);
         w1 = add(t1, b);
         w2 = add(t2, c);
@@ -981,14 +782,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         w5 = add(t5, f);
         w6 = add(t6, g);
         w7 = add(t7, h);
-        #[cfg(debug_assertions)]
-        {
-            let w0_combined = _mm256_extract_epi32(w0, 0) as u32;
-            let w1_combined = _mm256_extract_epi32(w1, 0) as u32;
-            println!(
-                "DEBUG After combining Transform 1 and 2: w0=0x{w0_combined:08x}, w1=0x{w1_combined:08x}"
-            );
-        }
 
         // Transform 3: Final SHA256 on the combined state
         // Reset state to initial hash values
@@ -1002,21 +795,7 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         h = k(INITIAL_HASH.0[7]);
 
         // Rounds 0-15: Use w0-w7 from combined state
-        #[cfg(debug_assertions)]
-        {
-            let w0_t3 = _mm256_extract_epi32(w0, 0) as u32;
-            let w1_t3 = _mm256_extract_epi32(w1, 0) as u32;
-            println!("DEBUG Transform 3 input w0=0x{w0_t3:08x}, w1=0x{w1_t3:08x}");
-        }
         round!(a, b, c, d, e, f, g, h, add(k(K_ARRAY.0[0]), w0));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_t3_round0 = _mm256_extract_epi32(a, 0) as u32;
-            let h_after_t3_round0 = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG Transform 3 after round 0: a=0x{a_after_t3_round0:08x} (old), h=0x{h_after_t3_round0:08x} (new a for next round)"
-            );
-        }
         round!(h, a, b, c, d, e, f, g, add(k(K_ARRAY.0[1]), w1));
         round!(g, h, a, b, c, d, e, f, add(k(K_ARRAY.0[2]), w2));
         round!(f, g, h, a, b, c, d, e, add(k(K_ARRAY.0[3]), w3));
@@ -1024,12 +803,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         round!(d, e, f, g, h, a, b, c, add(k(K_ARRAY.0[5]), w5));
         round!(c, d, e, f, g, h, a, b, add(k(K_ARRAY.0[6]), w6));
         round!(b, c, d, e, f, g, h, a, add(k(K_ARRAY.0[7]), w7));
-        #[cfg(debug_assertions)]
-        {
-            // After round 7, the new a (for next round) is in h
-            let h_after_t3_round7 = _mm256_extract_epi32(h, 0) as u32;
-            println!("DEBUG Transform 3 after round 7: h (new a)=0x{h_after_t3_round7:08x}");
-        }
         round!(a, b, c, d, e, f, g, h, k(0x5807aa98));
         round!(h, a, b, c, d, e, f, g, k(0x12835b01));
         round!(g, h, a, b, c, d, e, f, k(0x243185be));
@@ -1038,99 +811,18 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         round!(d, e, f, g, h, a, b, c, k(0x80deb1fe));
         round!(c, d, e, f, g, h, a, b, k(0x9bdc06a7));
         round!(b, c, d, e, f, g, h, a, k(0xc19bf274));
-        #[cfg(debug_assertions)]
-        {
-            // After round 15, round!(b, c, d, e, f, g, h, a, ...) modifies d and h
-            // d is actually e (4th param), h is actually a (8th param)
-            // After rotation, state should be: (a, b, c, d, e, f, g, h) where:
-            // - a is the new h (from round 15)
-            // - b is the old b
-            // - c is the old c
-            // - d is the new d (modified e)
-            // etc.
-            let a_after_15 = _mm256_extract_epi32(a, 0) as u32;
-            let b_after_15 = _mm256_extract_epi32(b, 0) as u32;
-            let c_after_15 = _mm256_extract_epi32(c, 0) as u32;
-            let d_after_15 = _mm256_extract_epi32(d, 0) as u32;
-            let e_after_15 = _mm256_extract_epi32(e, 0) as u32;
-            let f_after_15 = _mm256_extract_epi32(f, 0) as u32;
-            let g_after_15 = _mm256_extract_epi32(g, 0) as u32;
-            let h_after_15 = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG Transform 3 after round 15: a=0x{a_after_15:08x}, b=0x{b_after_15:08x}, c=0x{c_after_15:08x}, d=0x{d_after_15:08x}"
-            );
-            println!(
-                "  e=0x{e_after_15:08x}, f=0x{f_after_15:08x}, g=0x{g_after_15:08x}, h=0x{h_after_15:08x}"
-            );
-            println!("  Expected: a=0xf5539ad2, b=0x2c0362a7, c=0xda1fbbd3, d=0x3c3a4027");
-        }
 
         // Rounds 16-63: Message schedule with special handling (Transform 2)
         // Message schedule Transform 2: different pattern than Transform 1
-        #[cfg(debug_assertions)]
-        {
-            let a_before_16 = _mm256_extract_epi32(a, 0) as u32;
-            let b_before_16 = _mm256_extract_epi32(b, 0) as u32;
-            let c_before_16 = _mm256_extract_epi32(c, 0) as u32;
-            let d_before_16 = _mm256_extract_epi32(d, 0) as u32;
-            let e_before_16 = _mm256_extract_epi32(e, 0) as u32;
-            let f_before_16 = _mm256_extract_epi32(f, 0) as u32;
-            let g_before_16 = _mm256_extract_epi32(g, 0) as u32;
-            let h_before_16 = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG Transform 3 before round 16: a=0x{a_before_16:08x}, b=0x{b_before_16:08x}, c=0x{c_before_16:08x}, d=0x{d_before_16:08x}"
-            );
-            println!(
-                "  e=0x{e_before_16:08x}, f=0x{f_before_16:08x}, g=0x{g_before_16:08x}, h=0x{h_before_16:08x}"
-            );
-            println!(
-                "  Expected after round 15: a=0xf5539ad2, b=0x2c0362a7, c=0xda1fbbd3, d=0x3c3a4027"
-            );
-            let w0_before_t3_round16 = _mm256_extract_epi32(w0, 0) as u32;
-            let w1_before_t3_round16 = _mm256_extract_epi32(w1, 0) as u32;
-            println!(
-                "DEBUG Transform 3 round 16 before inc: w0=0x{w0_before_t3_round16:08x}, w1=0x{w1_before_t3_round16:08x}"
-            );
-        }
         // Save old values before round 16 - these will be needed in round 17
         // Round 16 modifies d and h, so we save c and d (which become $d and $e in round 17)
         let _c_old_16 = c;
         let _d_old_16 = d;
-        #[cfg(debug_assertions)]
-        {
-            let d_before_16 = _mm256_extract_epi32(d, 0) as u32;
-            let w0_before = _mm256_extract_epi32(w0, 0) as u32;
-            let w1_before = _mm256_extract_epi32(w1, 0) as u32;
-            println!(
-                "DEBUG Transform 3 round 16: d before = 0x{d_before_16:08x} (expected 0x3c3a4027), w0=0x{w0_before:08x}, w1=0x{w1_before:08x}"
-            );
-        }
         // Rounds 16-31: Match message schedule Transform 3 exactly
-        #[cfg(debug_assertions)]
-        {
-            let w0_before = _mm256_extract_epi32(w0, 0) as u32;
-            let w1_before = _mm256_extract_epi32(w1, 0) as u32;
-            println!("DEBUG T3 R16 before: w0=0x{w0_before:08x} w1=0x{w1_before:08x}");
-        }
         helpers::inc(&mut w0, helpers::sigma0_small(w1));
-        #[cfg(debug_assertions)]
-        {
-            let w0_after = _mm256_extract_epi32(w0, 0) as u32;
-            println!("DEBUG T3 R16 after inc: w0=0x{w0_after:08x}");
-        }
         round!(a, b, c, d, e, f, g, h, add(k(K_ARRAY.0[16]), w0));
-        #[cfg(debug_assertions)]
-        {
-            let a_after = _mm256_extract_epi32(a, 0) as u32;
-            println!("DEBUG T3 R16 after round: a=0x{a_after:08x}");
-        }
         helpers::inc3(&mut w1, k(0xa00000), helpers::sigma0_small(w2));
         round!(h, a, b, c, d, e, f, g, add(k(K_ARRAY.0[17]), w1));
-        #[cfg(debug_assertions)]
-        {
-            let g_after = _mm256_extract_epi32(g, 0) as u32;
-            println!("DEBUG T3 R17 after: g=0x{g_after:08x}");
-        }
         helpers::inc3(
             &mut w2,
             helpers::sigma1_small(w0),
@@ -1187,11 +879,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         round!(b, c, d, e, f, g, h, a, add(k(K_ARRAY.0[31]), w15));
 
         // Continue with standard message schedule for rounds 32-63 (matching Transform 3 pattern)
-        #[cfg(debug_assertions)]
-        {
-            let a_before_32 = _mm256_extract_epi32(a, 0) as u32;
-            println!("DEBUG T3 R32 before: a=0x{a_before_32:08x}");
-        }
         helpers::inc4(
             &mut w0,
             helpers::sigma1_small(w14),
@@ -1199,11 +886,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
             helpers::sigma0_small(w1),
         );
         round!(a, b, c, d, e, f, g, h, add(k(K_ARRAY.0[32]), w0));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_32 = _mm256_extract_epi32(a, 0) as u32;
-            println!("DEBUG T3 R32 after: a=0x{a_after_32:08x}");
-        }
         helpers::inc4(
             &mut w1,
             helpers::sigma1_small(w15),
@@ -1260,12 +942,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
             helpers::sigma0_small(w9),
         );
         round!(a, b, c, d, e, f, g, h, add(k(K_ARRAY.0[40]), w8));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_40 = _mm256_extract_epi32(a, 0) as u32;
-            let h_after_40 = _mm256_extract_epi32(h, 0) as u32;
-            println!("DEBUG T3 R40 after: a=0x{a_after_40:08x}, h=0x{h_after_40:08x}");
-        }
         helpers::inc4(
             &mut w9,
             helpers::sigma1_small(w7),
@@ -1322,11 +998,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
             helpers::sigma0_small(w1),
         );
         round!(a, b, c, d, e, f, g, h, add(k(K_ARRAY.0[48]), w0));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_48 = _mm256_extract_epi32(a, 0) as u32;
-            println!("DEBUG T3 R48 after: a=0x{a_after_48:08x}");
-        }
         helpers::inc4(
             &mut w1,
             helpers::sigma1_small(w15),
@@ -1383,11 +1054,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
             helpers::sigma0_small(w9),
         );
         round!(a, b, c, d, e, f, g, h, add(k(K_ARRAY.0[56]), w8));
-        #[cfg(debug_assertions)]
-        {
-            let a_after_56 = _mm256_extract_epi32(a, 0) as u32;
-            println!("DEBUG T3 R56 after: a=0x{a_after_56:08x}");
-        }
         helpers::inc4(
             &mut w9,
             helpers::sigma1_small(w7),
@@ -1461,38 +1127,8 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
 
         // Add initial hash values and write output
         // Add initial hash values before writing output
-        #[cfg(debug_assertions)]
-        {
-            // After round 63: round!(b, c, d, e, f, g, h, a, ...)
-            // $d = e (modified)
-            // $h = a (modified)
-            // After rotation, final state is: (a, b, c, d, e, f, g, h)
-            // where a was modified (was $h), e was modified (was $d)
-            let a_before_final = _mm256_extract_epi32(a, 0) as u32;
-            let b_before_final = _mm256_extract_epi32(b, 0) as u32;
-            let c_before_final = _mm256_extract_epi32(c, 0) as u32;
-            let d_before_final = _mm256_extract_epi32(d, 0) as u32;
-            let e_before_final = _mm256_extract_epi32(e, 0) as u32;
-            let f_before_final = _mm256_extract_epi32(f, 0) as u32;
-            let g_before_final = _mm256_extract_epi32(g, 0) as u32;
-            let h_before_final = _mm256_extract_epi32(h, 0) as u32;
-            println!(
-                "DEBUG Transform 3 after round 63: a=0x{a_before_final:08x}, b=0x{b_before_final:08x}, c=0x{c_before_final:08x}, d=0x{d_before_final:08x}"
-            );
-            println!(
-                "  e=0x{e_before_final:08x}, f=0x{f_before_final:08x}, g=0x{g_before_final:08x}, h=0x{h_before_final:08x}"
-            );
-            println!(
-                "DEBUG Transform 3 before adding initial hash: a=0x{a_before_final:08x} (expected 0x78ec3678)"
-            );
-        }
         // Write8(out, 0, Add(a, K(0x6a09e667ul)));
         let a_final = add(a, k(INITIAL_HASH.0[0]));
-        #[cfg(debug_assertions)]
-        {
-            let a_final_val = _mm256_extract_epi32(a_final, 0) as u32;
-            println!("DEBUG Transform 3 final a (after adding initial): 0x{a_final_val:08x}");
-        }
         write8(out, 0, a_final);
         write8(out, 4, add(b, k(INITIAL_HASH.0[1])));
         write8(out, 8, add(c, k(INITIAL_HASH.0[2])));
@@ -1501,11 +1137,6 @@ unsafe fn transform_8way(out: &mut [u8], input: &[u8]) {
         write8(out, 20, add(f, k(INITIAL_HASH.0[5])));
         write8(out, 24, add(g, k(INITIAL_HASH.0[6])));
         write8(out, 28, add(h, k(INITIAL_HASH.0[7])));
-        #[cfg(debug_assertions)]
-        {
-            // Check what we wrote
-            println!("DEBUG Transform 3 output first 8 bytes: {:?}", &out[0..8]);
-        }
     }
 }
 
