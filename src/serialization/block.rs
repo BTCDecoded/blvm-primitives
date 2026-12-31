@@ -157,6 +157,13 @@ pub fn deserialize_block_with_witnesses(data: &[u8]) -> Result<(Block, Vec<Vec<W
         all_witnesses.push(Vec::new());
     }
 
+    if offset != data.len() {
+        return Err(ConsensusError::Serialization(Cow::Owned(format!(
+            "trailing bytes after wire block: consumed {offset} of {}",
+            data.len()
+        ))));
+    }
+
     Ok((
         Block::from_parts(header, transactions.into_boxed_slice()),
         all_witnesses,
