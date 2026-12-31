@@ -81,3 +81,46 @@ fn block_round_trip_and_truncated_header_fail() {
     assert_eq!(decoded.transactions.as_ref(), block.transactions.as_ref());
     expect_insufficient(deserialize_block_with_witnesses(&bytes[..bytes.len() - 1]).map(|_| ()));
 }
+
+#[test]
+fn deserialize_block_with_witnesses_accepts_exact_wire_bytes() {
+    let header = BlockHeader {
+        version: 1,
+        prev_block_hash: [0; 32],
+        merkle_root: [2; 32],
+        timestamp: 1_231_006_505,
+        bits: 0x1d00_ffff,
+        nonce: 1,
+    };
+    let block = Block::from_parts(header, vec![sample_transaction()].into_boxed_slice());
+    let bytes = serialize_block(&block);
+    let (decoded, witnesses) = deserialize_block_with_witnesses(&bytes).expect("exact wire");
+    assert_eq!(decoded.header, block.header);
+    assert_eq!(decoded.transactions.as_ref(), block.transactions.as_ref());
+    assert_eq!(witnesses.len(), 1);
+}
+
+#[test]
+fn deserialize_block_with_witnesses_rejects_trailing_byte() {
+    let header = BlockHeader {
+        version: 1,
+        prev_block_hash: [0; 32],
+        merkle_root: [2; 32],
+        timestamp: 1_231_006_505,
+        bits: 0x1d00_ffff,
+        nonce: 1,
+    };
+    let block = Block::from_parts(header, vec![sample_transaction()].into_boxed_slice());
+    let mut bytes = serialize_block(&block);
+    bytes.push(0x00);
+    match deserialize_block_with_witnesses(&bytes) {
+        Err(ConsensusError::Serialization(message)) => {
+            assert!(
+                message.contains("trailing bytes after wire block"),
+                "trailing byte returned a different serialization error: {message}"
+            );
+        }
+        Ok(_) => panic!("trailing byte was accepted"),
+        Err(other) => panic!("trailing byte returned {other:?}"),
+    }
+}
