@@ -22,6 +22,8 @@ pub enum TransactionParseError {
     InvalidLockTime,
     /// Witness flag is set and every input stack is empty.
     SuperfluousWitness,
+    /// Witness stack count is larger than the bytes left in the transaction.
+    WitnessStackCount,
 }
 
 impl std::fmt::Display for TransactionParseError {
@@ -37,6 +39,9 @@ impl std::fmt::Display for TransactionParseError {
             TransactionParseError::InvalidLockTime => write!(f, "Invalid lock time"),
             TransactionParseError::SuperfluousWitness => {
                 write!(f, "Witness flag set but every witness stack is empty")
+            }
+            TransactionParseError::WitnessStackCount => {
+                write!(f, "Witness stack count exceeds the remaining bytes")
             }
         }
     }
@@ -421,8 +426,15 @@ pub fn deserialize_transaction_with_witness(
         for _ in 0..input_count {
             let (stack_count, varint_len) = decode_varint(&data[offset..])?;
             offset += varint_len;
+            // Each item needs at least one length byte. A larger count cannot
+            // be encoded in the bytes that remain, so reject it before the loop.
+            if stack_count > data.len().saturating_sub(offset) as u64 {
+                return Err(ConsensusError::Serialization(Cow::Owned(
+                    TransactionParseError::WitnessStackCount.to_string(),
+                )));
+            }
 
-            let mut witness_stack: Witness = Vec::new();
+            let mut witness_stack: Witness = Vec::with_capacity(stack_count as usize);
             for _ in 0..stack_count {
                 let (item_len, varint_len) = decode_varint(&data[offset..])?;
                 offset += varint_len;
@@ -433,7 +445,11 @@ pub fn deserialize_transaction_with_witness(
                         TransactionParseError::InsufficientBytes.to_string(),
                     )));
                 }
-                witness_stack.push(data[offset..item_end].to_vec());
+                if item_end == offset {
+                    witness_stack.push(Vec::new());
+                } else {
+                    witness_stack.push(data[offset..item_end].to_vec());
+                }
                 offset = item_end;
             }
             all_witnesses.push(witness_stack);
@@ -574,6 +590,11 @@ fn skip_witness_bodies(data: &[u8], offset: &mut usize, input_count: u64) -> Res
     for _ in 0..input_count {
         let (stack_count, varint_len) = decode_varint(&data[*offset..])?;
         *offset += varint_len;
+        if stack_count > data.len().saturating_sub(*offset) as u64 {
+            return Err(ConsensusError::Serialization(Cow::Owned(
+                TransactionParseError::WitnessStackCount.to_string(),
+            )));
+        }
         if stack_count > 0 {
             any_stack = true;
         }
@@ -704,6 +725,44 @@ mod tests {
         assert!(
             msg.contains("every witness stack is empty"),
             "unexpected error: {msg}"
+        );
+    }
+
+    #[test]
+    fn witness_stack_count_past_remaining_bytes_is_rejected() {
+        let tx = Transaction {
+            version: 1,
+            inputs: crate::tx_inputs![TransactionInput {
+                prevout: OutPoint {
+                    hash: [0; 32],
+                    index: 0xffffffff,
+                },
+                script_sig: vec![],
+                sequence: 0xffffffff,
+            }],
+            outputs: crate::tx_outputs![TransactionOutput {
+                value: 0,
+                script_pubkey: vec![],
+            }],
+            lock_time: 0,
+        };
+        let mut bytes = serialize_transaction_with_witness(&tx, &[vec![vec![0x51]]]).unwrap();
+        // Replace the one-item stack count with 65535 and drop the item bytes,
+        // leaving only the 4-byte lock time.
+        let locktime = bytes.split_off(bytes.len() - 4);
+        // The honest encoding ends with stack_count=1, item_len=1, item, locktime.
+        bytes.truncate(bytes.len() - 3);
+        bytes.extend_from_slice(&[0xfd, 0xff, 0xff]);
+        bytes.extend_from_slice(&locktime);
+        let err = deserialize_transaction_with_witness(&bytes).unwrap_err();
+        assert!(
+            err.to_string().contains("stack count exceeds"),
+            "unexpected error: {err}"
+        );
+        let walk = output_script_pubkey_slices_from_wire_tx(&bytes).unwrap_err();
+        assert!(
+            walk.to_string().contains("stack count exceeds"),
+            "unexpected walk error: {walk}"
         );
     }
 
