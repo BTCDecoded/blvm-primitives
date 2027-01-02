@@ -728,6 +728,10 @@ pub fn utxo_set_insert(set: &mut UtxoSet, op: OutPoint, u: UTXO) {
     set.insert(op, Arc::new(u));
 }
 
+pub use crate::block_failure::{
+    BlockFailureClass, BlockIdentityFailure, is_block_identity_failure,
+};
+
 /// Validation result
 ///
 /// Important: This result must be checked - ignoring validation results
@@ -737,6 +741,40 @@ pub fn utxo_set_insert(set: &mut UtxoSet, op: OutPoint, u: UTXO) {
 pub enum ValidationResult {
     Valid,
     Invalid(String),
+}
+
+impl ValidationResult {
+    /// Construct an invalid result for a typed block identity / malleation failure.
+    pub fn identity(kind: crate::block_failure::BlockIdentityFailure) -> Self {
+        Self::Invalid(kind.as_reason().to_string())
+    }
+
+    /// Return the typed identity failure if this result represents one.
+    pub fn block_identity_failure(&self) -> Option<crate::block_failure::BlockIdentityFailure> {
+        match self {
+            Self::Valid => None,
+            Self::Invalid(reason) => {
+                crate::block_failure::BlockIdentityFailure::from_reason(reason)
+            }
+        }
+    }
+
+    /// Classify an invalid block result for header-invalidation policy.
+    pub fn block_failure_class(&self) -> Option<crate::block_failure::BlockFailureClass> {
+        match self {
+            Self::Valid => None,
+            Self::Invalid(reason) => {
+                Some(crate::block_failure::BlockFailureClass::classify(reason))
+            }
+        }
+    }
+
+    /// True only when this result is a consensus-invalid failure that should
+    /// permanently mark the header hash invalid.
+    pub fn should_mark_header_invalid(&self) -> bool {
+        self.block_failure_class()
+            .is_some_and(crate::block_failure::BlockFailureClass::should_mark_header_invalid)
+    }
 }
 
 /// Script execution context
